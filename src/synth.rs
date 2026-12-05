@@ -101,7 +101,7 @@ impl Synth {
         vs.iter().enumerate()
             .min_by_key(|(_, v)| v.age)
             .map(|(i, _)| i)
-            .expect("synth has no voices")   // only fails if num_voices == 0
+            .expect("synth has no voices")
     }
 }
 
@@ -118,7 +118,7 @@ impl Instrument for Synth {
     }
 
     fn set_param(&mut self, id: u32, value: f32) {
-        
+
     }
 }
 

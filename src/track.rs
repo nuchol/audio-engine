@@ -22,4 +22,8 @@ impl Track {
     pub fn handle_event(&mut self, event: NoteEvent) {
         self.instrument.handle_event(event);
     }
+
+    pub fn set_param(&mut self, id: u32, value: f32) {
+        self.instrument.set_param(id, value);
+    }
 }

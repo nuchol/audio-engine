@@ -4,9 +4,9 @@ use cpal::traits::{ DeviceTrait, HostTrait, StreamTrait };
 use crate::{ processors::NoteEvent, track::Track };
 
 enum EngineCommand {
-    Note { track: u32, event: NoteEvent },
-    Param { track: u32, id: u32, value: f32 },
-    TrackGain { track: u32, gain: f32 },
+    Note { track_id: u32, event: NoteEvent },
+    Param { track_id: u32, id: u32, value: f32 },
+    TrackGain { track_id: u32, gain: f32 },
     AddTrack(Box<Track>),
     RemoveTrack(u32),
 }
@@ -26,6 +26,7 @@ impl AudioEngine {
         let config = device.default_output_config().expect("no default config");
         let sample_rate = config.sample_rate().0 as f32;
         let channels = config.channels() as usize;
+        println!("{:?}", channels);
 
         let (cmd_tx, cmd_rx) = mpsc::channel::<EngineCommand>();
         let (garbage_tx, garbage_rx) = mpsc::channel::<Track>();
@@ -57,26 +58,24 @@ impl AudioEngine {
         self.send(EngineCommand::RemoveTrack(track_id));
     }
 
-    // Param { track: u32, id: u32, value: f32 },
-
     pub fn note_on(&self, track_id: u32, note: u8) {
         self.send(EngineCommand::Note {
-            track: track_id, event: NoteEvent::NoteOn { note }
+            track_id, event: NoteEvent::NoteOn { note }
         });
     }
 
     pub fn note_off(&self, track_id: u32, note: u8) {
         self.send(EngineCommand::Note {
-            track: track_id, event: NoteEvent::NoteOff { note }
+            track_id, event: NoteEvent::NoteOff { note }
         });
     }
 
     pub fn set_param(&self, track_id: u32, id: u32, value: f32) {
-        self.send(EngineCommand::Param { track: track_id, id, value });
+        self.send(EngineCommand::Param { track_id, id, value });
     }
 
     pub fn set_track_gain(&self, track_id: u32, gain: f32) {
-        self.send(EngineCommand::TrackGain { track: track_id, gain });
+        self.send(EngineCommand::TrackGain { track_id, gain });
     }
 
     pub fn collect_garbage(&self) {
@@ -149,7 +148,8 @@ impl AudioTread {
             // for fx in &mut t.effects { fx.process(buf); }
 
             // Linear pan law
-            let (gain_l, gain_r) = (track.pan, 1. - track.pan);
+            let pan = track.pan * 0.5 + 0.5; // From -1 to 1 -> 0 to 1
+            let (gain_l, gain_r) = (pan, 1. - pan);
 
             for i in 0..n {
                 self.l_data[i] += buf[i] * gain_l;
@@ -158,18 +158,27 @@ impl AudioTread {
         }
     }
 
-    pub fn handle_event(&mut self, cmd: EngineCommand) {
+    pub fn handle_event(&mut self, cmd: EngineCommand) -> Option<u32> {
         match cmd {
-            EngineCommand::Note { track, event } => {
-                self.tracks[track as usize].handle_event(event);
+            EngineCommand::Note { track_id, event } => {
+                self.tracks[track_id as usize].handle_event(event);
             },
-            EngineCommand::TrackGain { track, gain } => {},
-            EngineCommand::Param { track, id, value } => {},
-            EngineCommand::AddTrack(t) => self.tracks.push(*t),
+
+            EngineCommand::AddTrack(t) => {
+                self.tracks.push(*t);
+                return Some(self.tracks.len() as u32);
+            },
             EngineCommand::RemoveTrack(id) => {
                 let t = self.tracks.swap_remove(id as usize);
                 let _ = self.garbage_tx.send(t);
             }
-        }
+            EngineCommand::TrackGain { track_id, gain } => {},
+
+            EngineCommand::Param { track_id, id, value } => {
+                self.tracks[track_id as usize].set_param(id, value);
+            },
+        };
+        
+        None
     }
 }
